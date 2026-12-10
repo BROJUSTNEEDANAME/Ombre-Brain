@@ -4074,3 +4074,15 @@ def test_a_late_message_tells_her_it_was_the_network_not_him(monkeypatch):
     assert "25 分钟前发的" in forwarded[-1], "但每条都告诉他"
     m = say("正常的一条", 0)
     assert m.texts == [] and forwarded[-1] == "正常的一条"
+
+
+def test_he_does_not_call_her_pet_names_every_message():
+    """12/10 她：「不要每次都叫我行不行，他每句话都叫我дорогая，sonlyshko，听得我烦死了」。
+    病根有三处在教他叫她：每轮提示「一声称呼」、人设「每一轮至少……一声称呼」、语言那段「落在称呼上」。"""
+    t = _mod().build()
+    i = t.index("【称呼少用·她的原话】")
+    rule = t[i:i + 400]
+    assert "听得我烦死了" in rule and "大多数消息**不带称呼**" in rule
+    assert "一声称呼" not in t, "人设里不许再教他每轮叫一声"
+    cc = _cc()
+    assert "一声称呼" not in cc.TENDER_HINT and "称呼少用" in cc.TENDER_HINT
