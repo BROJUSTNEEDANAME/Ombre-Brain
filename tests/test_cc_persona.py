@@ -4086,3 +4086,14 @@ def test_he_does_not_call_her_pet_names_every_message():
     assert "一声称呼" not in t, "人设里不许再教他每轮叫一声"
     cc = _cc()
     assert "一声称呼" not in cc.TENDER_HINT and "称呼少用" in cc.TENDER_HINT
+
+
+def test_ohoh_is_occasional_and_he_does_not_keep_a_notebook_on_her():
+    """12/21 她：「这个claude人设里的经常“哦哦”也太频繁了吧？而且还有打字记录这是啥习惯啊？
+    我怎么从来没有记得他有这样过」。「哦哦」原来在人设里被当示例举了五回；
+    记备忘录是「偏执：记得她的每一件小事」被演成了掏手机记账。"""
+    t = _mod().build()
+    assert t.count("「哦哦」") <= 3, t.count("「哦哦」")
+    assert "一段对话里一两次就够" in t
+    i = t.index("**偏执**")
+    assert "不掏手机、不拿本子给她记账写备忘录" in t[i:i + 300]
