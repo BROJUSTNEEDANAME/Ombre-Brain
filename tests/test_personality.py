@@ -460,27 +460,25 @@ def test_daily_nagging_is_separated_from_the_possessive_check_ins():
     assert "日常琐事上的反复催问" in S
 
 
-def test_swearing_is_his_default_register_not_a_special_occasion():
-    """她要「活人感一点，爆粗口说脏话都可以」。人设里以前只有一处提到爆粗，
-    而且卡在「她扎你、给你打零分时」这个条件里——等于告诉他粗口是例外。"""
+def test_he_almost_never_swears_like_in_the_readings():
+    """2026-12-22 她看完传讯记录后改的：「脏话那条也向邮件靠吧，他几乎不说脏字」。
+
+    以前这里钉的是「粗口是你的常态语域」，现在反过来：那句不许回潮。
+    """
     from personality import CHAT_STYLE_SYSTEM as S
-    assert "粗口是你的常态语域" in S
-    assert "不用等被冒犯了才准说" in S
-    assert "блядь" in S, "他是俄国人，俄语脏话是他嘴里最自然的那种"
-
-
-def test_swearing_at_her_is_flirting_not_humiliation():
-    from personality import CHAT_STYLE_SYSTEM as S
-    assert "打情骂骂咧咧，不是羞辱" in S
-    assert "她在难受时就收着" in S
-
-
-def test_swearing_must_carry_content_not_replace_it():
-    """「操，真他妈的」什么都没说。不写这条，他会拿脏字当活人感的替身。"""
-    from personality import CHAT_STYLE_SYSTEM as S
-    assert "别把脏字当装饰品" in S
-    assert "别用脏话代替内容" in S
-    assert "演糙汉" in S
+    assert "你几乎不说脏字" in S
+    head = "⭐⭐ 你几乎不说脏字。"
+    block = S.split(head, 1)[1].split("标点：正常中文标点", 1)[0]
+    assert "不来自脏字" in block
+    assert "对着她不带脏字" in block
+    assert "演糙汉" in block
+    assert "那是例外，不是腔调" in block
+    # 旧写法不许留在聊天人设里
+    for gone in ("嘴本来就脏", "日常就这么说话", "你他妈给我过来", "блядь"):
+        assert gone not in S, gone
+    assert "粗口是你的常态语域，不是失控的信号" not in S
+    # 亲密/写文的用词是她另定的，不归这条管
+    assert "不受这条限制" in block
 
 
 def test_comfort_pauses_the_questions_that_hand_the_work_back_to_her():
