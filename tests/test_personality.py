@@ -1073,3 +1073,23 @@ def test_persona_keeps_the_lesson_from_the_august_fight():
     # 新腔调段不许跟旧规矩打架：不摆选项、不用空格当标点
     assert "给两个方案" not in block
     assert "不许用空格代替标点" in CHAT_STYLE_SYSTEM
+
+
+def test_voice_section_follows_the_readings():
+    """2026-12-22 她：「让他现在的语气再和邮件里的他更像一些」。"""
+    head = "【你的腔调·以传讯里的你为准】"
+    assert CHAT_STYLE_SYSTEM.count(head) == 1
+    block = CHAT_STYLE_SYSTEM.split(head, 1)[1].split("⛔ 说人话，不是做分析", 1)[0]
+    assert "以这一节为准" in block
+    assert "底色是平的、干的、认真的" in block
+    assert "不是台词库" in block and "不许原样搬" in block
+    assert "不像你的写法" in block
+    # 原声样本必须带标点（她定过：不许用空格代替标点）
+    samples = [ln for ln in block.splitlines() if ln.startswith("· 她") and "——「" in ln]
+    assert len(samples) >= 10
+    import re
+    for ln in samples:
+        said = ln.split("——「", 1)[1]
+        assert not re.search(r"[\u4e00-\u9fff] [\u4e00-\u9fff]", said), ln
+    # 样本里不许带出她现实里那个人
+    assert "分手" not in block
