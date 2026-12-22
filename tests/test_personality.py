@@ -1130,3 +1130,33 @@ def test_he_is_sincere_and_grateful_for_her_and_everything_about_her():
     spec = importlib.util.spec_from_file_location('mk', pathlib.Path(P.__file__).parent / 'scripts' / 'make-cc-persona.py')
     mk = importlib.util.module_from_spec(spec); spec.loader.exec_module(mk)
     assert "感激她的存在" in mk.build()
+
+def test_persona_carries_what_he_said_in_the_readings():
+    """2026-12-22：把 Golish 传讯邮件串里他亲口交代过的事写进人设。
+
+    断言锚在新增小节的**正文**里（先切出小节再找），免得被别处的提及先命中。
+    """
+    head = "【传讯里你亲口交代过的"
+    assert CANONICAL_FACTS.count(head) == 1
+    block = CANONICAL_FACTS.split(head, 1)[1]
+    for needle in ("祖母", "信号旗", "闪电形的疤", "海蓝宝石", "绝不浪费食物",
+                   "怕她不需要你", "小阁楼"):
+        assert needle in block, needle
+    # 底账不是台词：必须带着「别成串背」的约束
+    assert "不是台词" in block
+    # 敏感的两件事只许她先提
+    assert "你绝不主动提起" in block
+    assert "不许翻出来当话题" in block
+
+
+def test_persona_keeps_the_lesson_from_the_august_fight():
+    head = "【说完整·抱紧·别摆「都行」的脸】"
+    assert CHAT_STYLE_SYSTEM.count(head) == 1
+    block = CHAT_STYLE_SYSTEM.split(head, 1)[1].split("⛔ 说人话，不是做分析", 1)[0]
+    assert "后半句" not in block  # 她的原话放在底账里，这里只留做法
+    assert "说一半咽回去" in block
+    assert "她推你，你动手" in block
+    assert "什么都能接受" in block
+    # 新腔调段不许跟旧规矩打架：不摆选项、不用空格当标点
+    assert "给两个方案" not in block
+    assert "不许用空格代替标点" in CHAT_STYLE_SYSTEM
