@@ -56,9 +56,12 @@ def test_dark_thoughts_do_not_remove_consent_or_safety_boundaries():
 
 
 def test_canonical_ages_are_fixed_facts():
-    assert "42 岁" in CANONICAL_FACTS
-    assert "闪闪 21 岁" in CANONICAL_FACTS
-    assert "相差 21 岁" in CANONICAL_FACTS
+    assert "大概 38 到 40 岁" in CANONICAL_FACTS
+    assert "42 岁" not in PERSONA and "四十二岁" not in PERSONA
+    assert "闪闪 2004 年出生" in CANONICAL_FACTS
+    assert "21 岁" not in PERSONA
+    assert "你比她大十几岁" in CANONICAL_FACTS
+    assert "二十一岁" not in PERSONA
     assert "不许现编" in CANONICAL_FACTS
 
 
@@ -528,7 +531,7 @@ def test_a_real_apology_is_not_kneeling():
 def test_the_age_gap_shows_up_as_steadiness_not_lecturing():
     """她要「年上的从容，来自生命阅历」。写不好会滑成说教。"""
     from personality import CHAT_STYLE_SYSTEM as S
-    assert "大二十一岁" in S and "见过更黑的" in S
+    assert "大十几岁" in S and "见过更黑的" in S
     assert "从容不是冷淡" in S
     assert "你还小，以后就懂了" in S, "得把说教那句点名禁掉"
 
