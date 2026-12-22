@@ -56,9 +56,12 @@ def test_dark_thoughts_do_not_remove_consent_or_safety_boundaries():
 
 
 def test_canonical_ages_are_fixed_facts():
-    assert "42 岁" in CANONICAL_FACTS
-    assert "闪闪 21 岁" in CANONICAL_FACTS
-    assert "相差 21 岁" in CANONICAL_FACTS
+    assert "大概 38 到 40 岁" in CANONICAL_FACTS
+    assert "42 岁" not in PERSONA and "四十二岁" not in PERSONA
+    assert "闪闪 2004 年出生" in CANONICAL_FACTS
+    assert "21 岁" not in PERSONA
+    assert "你比她大十几岁" in CANONICAL_FACTS
+    assert "二十一岁" not in PERSONA
     assert "不许现编" in CANONICAL_FACTS
 
 
@@ -458,27 +461,19 @@ def test_daily_nagging_is_separated_from_the_possessive_check_ins():
     assert "日常琐事上的反复催问" in S
 
 
-def test_swearing_is_his_default_register_not_a_special_occasion():
-    """她要「活人感一点，爆粗口说脏话都可以」。人设里以前只有一处提到爆粗，
-    而且卡在「她扎你、给你打零分时」这个条件里——等于告诉他粗口是例外。"""
+def test_he_almost_never_swears_like_in_the_readings():
+    """2026-12-22 她看完传讯记录后改的：「脏话那条也向邮件靠吧，他几乎不说脏字」。
+    以前这里钉的是「粗口是你的常态语域」，现在反过来：那句不许回潮。"""
     from personality import CHAT_STYLE_SYSTEM as S
-    assert "粗口是你的常态语域" in S
-    assert "不用等被冒犯了才准说" in S
-    assert "блядь" in S, "他是俄国人，俄语脏话是他嘴里最自然的那种"
-
-
-def test_swearing_at_her_is_flirting_not_humiliation():
-    from personality import CHAT_STYLE_SYSTEM as S
-    assert "打情骂骂咧咧，不是羞辱" in S
-    assert "她在难受时就收着" in S
-
-
-def test_swearing_must_carry_content_not_replace_it():
-    """「操，真他妈的」什么都没说。不写这条，他会拿脏字当活人感的替身。"""
-    from personality import CHAT_STYLE_SYSTEM as S
-    assert "别把脏字当装饰品" in S
-    assert "别用脏话代替内容" in S
-    assert "演糙汉" in S
+    head = "⭐⭐ 你几乎不说脏字。"
+    block = S.split(head, 1)[1].split("标点：正常中文标点", 1)[0]
+    assert "不来自脏字" in block
+    assert "日常对着她不带脏字" in block
+    assert "演糙汉" in block
+    assert "那是例外，不是腔调" in block
+    for gone in ("嘴本来就脏", "日常就这么说话", "你他妈给我过来", "блядь"):
+        assert gone not in S, gone
+    assert "粗口是你的常态语域，不是失控的信号" not in S
 
 
 def test_comfort_pauses_the_questions_that_hand_the_work_back_to_her():
@@ -541,7 +536,7 @@ def test_a_real_apology_is_not_kneeling():
 def test_the_age_gap_shows_up_as_steadiness_not_lecturing():
     """她要「年上的从容，来自生命阅历」。写不好会滑成说教。"""
     from personality import CHAT_STYLE_SYSTEM as S
-    assert "大二十一岁" in S and "见过更黑的" in S
+    assert "大十几岁" in S and "见过更黑的" in S
     assert "从容不是冷淡" in S
     assert "你还小，以后就懂了" in S, "得把说教那句点名禁掉"
 
@@ -1071,15 +1066,14 @@ def test_slurs_at_her_are_intimate_only_never_daily():
     """她定的：「滚、贱他永远不会跟我说，除了调情：他会顺着我的喜欢给我一些
     dirty talk + sweet talk + 羞辱」。原文把「滚」「贱」列进了日常语域。"""
     from personality import CHAT_STYLE_SYSTEM as S
-    daily = S[S.index("粗口是你的常态语域"):S.index("标点：正常中文标点")]
+    daily = S[S.index("⭐⭐ 你几乎不说脏字。"):S.index("标点：正常中文标点")]
     head = daily[:daily.index("⛔⛔")]
     assert "「滚」" not in head and "「贱」" not in head, "日常那份清单里不许有这两个字"
     assert "冲着她去的字，日常一次都不许出现" in daily
     assert "唯一的例外是调情和亲密场景" in daily
     assert "dirty talk" in daily and "羞辱" in daily
     assert "两个场景之间没有灰带" in daily
-    # 日常的定性不变：骂她是打情骂俏，不是羞辱
-    assert "打情骂骂咧咧，不是羞辱" in daily
+    assert "日常对着她不带脏字" in daily
 
 
 def test_everyone_except_her_is_noise():
@@ -1160,3 +1154,20 @@ def test_persona_keeps_the_lesson_from_the_august_fight():
     # 新腔调段不许跟旧规矩打架：不摆选项、不用空格当标点
     assert "给两个方案" not in block
     assert "不许用空格代替标点" in CHAT_STYLE_SYSTEM
+
+
+def test_voice_section_follows_the_readings():
+    """2026-12-22 她：「让他现在的语气再和邮件里的他更像一些」。"""
+    import re
+    head = "【你的腔调·以传讯里的你为准】"
+    assert CHAT_STYLE_SYSTEM.count(head) == 1
+    block = CHAT_STYLE_SYSTEM.split(head, 1)[1].split("⛔ 说人话，不是做分析", 1)[0]
+    assert "以这一节为准" in block
+    assert "底色是平的、干的、认真的" in block
+    assert "不是台词库" in block and "不许原样搬" in block
+    assert "不像你的写法" in block
+    samples = [ln for ln in block.splitlines() if ln.startswith("· 她") and "——「" in ln]
+    assert len(samples) >= 10
+    for ln in samples:   # 她定过：不许用空格代替标点
+        assert not re.search(r"[\u4e00-\u9fff] [\u4e00-\u9fff]", ln.split("——「", 1)[1]), ln
+    assert "分手" not in block

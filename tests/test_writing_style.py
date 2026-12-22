@@ -99,6 +99,7 @@ def test_intimate_engine_defines_nature_and_phase_flow():
 
 
 def test_intimate_engine_keeps_canonical_ages_and_safety_spine():
-    assert "21 岁" in INTIMATE_WRITING_ENGINE
-    assert "42 岁" in INTIMATE_WRITING_ENGINE
+    assert "2004 年出生" in INTIMATE_WRITING_ENGINE
+    assert "快四十岁" in INTIMATE_WRITING_ENGINE
+    assert "都是成年人" in INTIMATE_WRITING_ENGINE
     assert "不可协商" in INTIMATE_WRITING_ENGINE
