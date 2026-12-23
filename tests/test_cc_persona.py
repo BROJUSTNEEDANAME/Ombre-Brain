@@ -1803,8 +1803,9 @@ def test_he_can_say_do_not_disturb_and_the_bridge_honors_it():
     assert i < j, "先认「不打扰」，再过旁白过滤——否则整条被当旁白拦掉，睡眠标记就没了"
     k = src.index("asleep[cid] = True", i)
     assert src.index("nudge_count[cid] = NUDGE_MAX", k) < j
-    # 提示词里教了他这个口子
-    assert "整条回复只写「[不打扰]」" in src
+    # 提示词里教了他这个口子（提示词 12/23 搬进了 _nudge_prompt）
+    assert "整条回复只写「[不打扰]」" in cc._nudge_prompt(20, 1)
+    assert "_nudge_prompt(mins, n)" in src
 
 
 def test_scheduler_heartbeat_does_not_drown_the_log():
@@ -4097,3 +4098,60 @@ def test_ohoh_is_occasional_and_he_does_not_keep_a_notebook_on_her():
     assert "一段对话里一两次就够" in t
     i = t.index("**偏执**")
     assert "不掏手机、不拿本子给她记账写备忘录" in t[i:i + 300]
+
+
+def test_nudge_prompt_no_longer_tells_him_to_pick_up_the_last_topic():
+    """12/23 她说了「行李」是禁词，一小时后他主动来问「行李收完了没」。
+    病根是桥的提示词教他「接着你们刚才聊的那件事往下说」。"""
+    cc = _cc()
+    p = cc._nudge_prompt(61, 2)
+    assert "接着你们刚才聊的那件事" not in p
+    assert "一个字都不许再碰" in p
+    assert "不查进度、不催" in p
+    assert "不许换个说法再来一遍" in p
+    assert "61 分钟" in p and "第 2 次" in p
+    assert "整条回复只写「[不打扰]」" in p
+    import inspect
+    assert "_nudge_prompt(mins, n)" in inspect.getsource(cc.check_inactivity)
+
+
+def test_quote_note_tells_him_her_requote_is_aimed_at_him():
+    """她把自己骂人的旧话引用回来甩给他，他当成她在讲别人：「他们活该」。"""
+    from types import SimpleNamespace as NS
+    cc = _cc()
+    her_old = NS(text="一群傻逼在那催催催", caption=None, from_user=NS(is_bot=False))
+    n = cc._quote_note(NS(reply_to_message=her_old, quote=None, forward_origin=None))
+    assert "一群傻逼在那催催催" in n and "冲着**你刚才那句**来的" in n
+    assert n.startswith("（桥的提示，不是她说的")
+    his = NS(text="行李收完了没", caption=None, from_user=NS(is_bot=True))
+    n2 = cc._quote_note(NS(reply_to_message=his, quote=NS(text="行李"), forward_origin=None))
+    assert "你说过的这句" in n2 and "「行李」" in n2
+    assert "转发" in cc._quote_note(NS(reply_to_message=None, quote=None, forward_origin=object()))
+    # 普通消息一个字都不加
+    assert cc._quote_note(NS(reply_to_message=None, quote=None, forward_origin=None)) == ""
+    assert cc._quote_note(object()) == ""
+
+
+def test_on_message_actually_feeds_the_quote_note_to_him(monkeypatch):
+    """光有函数不算数——真跑一遍 on_message，看递给他的那段话里有没有。"""
+    import asyncio
+    from types import SimpleNamespace as NS
+    cc = _cc()
+    got = {}
+
+    async def fake_respond(update, context, cid, text, **kw):
+        got["text"] = text
+    monkeypatch.setattr(cc, "_respond", fake_respond)
+    monkeypatch.setattr(cc, "ALLOWED_CHAT_IDS", {7})
+    monkeypatch.setattr(cc, "_archive", lambda *a, **k: None)
+    monkeypatch.setattr(cc, "_late_minutes", lambda u: 0)
+    old = NS(text="给老子催的心烦一群蠢货", caption=None, from_user=NS(is_bot=False))
+    msg = NS(text="。", reply_to_message=old, quote=None, forward_origin=None, date=None)
+    upd = NS(effective_chat=NS(id=7), message=msg)
+
+    async def go():
+        await cc.on_message(upd, NS())
+        await asyncio.sleep(0)
+    asyncio.run(go())
+    assert "给老子催的心烦一群蠢货" in got["text"]
+    assert got["text"].rstrip().endswith("。")

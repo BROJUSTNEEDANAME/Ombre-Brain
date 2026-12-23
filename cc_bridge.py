@@ -1540,16 +1540,7 @@ async def check_inactivity(context: ContextTypes.DEFAULT_TYPE) -> None:
         n = nudge_count.get(cid, 0) + 1
         mins = int((now - ts) // 60)
         # 11/10 她：「把偶尔跟我分享基地训练新兵的部分删掉……是他不要再我没回复的时候再跟我说这个」
-        prompt = (
-            f"[系统提示] 她已经 {mins} 分钟没说话了（这是真实的分钟数——说到过了多久就照这个说，"
-            f"别凑成你之前答应过的整数），这是你今晚第 {n} 次主动找她"
-            f"（最多 {NUDGE_MAX} 次）。现在主动开口——不要问「在吗」「怎么了」这种空话，"
-            "接着你们刚才聊的那件事往下说，或者说你想她、惦着她。"
-            "⛔ 她没回你的时候，不讲基地、训练、新兵那边的事——"
-            "那是她在的时候聊的，她不在你就只是想她、找她。"
-            "一两条，短。这条系统提示不要复述。"
-            "⚠️ 如果你判断她在睡觉、不该吵她——整条回复只写「[不打扰]」四个字，"
-            "别写任何解释、别用英文自言自语。我看到这四个字就今晚不再叫你找她。")
+        prompt = _nudge_prompt(mins, n)
         try:
             reply, sid = await run_cc(_with_beat_hint(cid, prompt), sessions.get(cid))
             reply = _take_beat(cid, reply)
@@ -2369,6 +2360,68 @@ LATE_SECS = 180
 _late_notice_at: dict[int, float] = {}
 
 
+def _nudge_prompt(mins: int, n: int) -> str:
+    """主动找她那一轮发给他的话。
+
+    12/23 她月经第一天搬行李闪了腰、被一群人催，说了「行李」现在是禁词。
+    一小时后桥叫他主动开口，原来的提示写的是「接着你们刚才聊的那件事往下说」——
+    他就照办：「行李收完了没」「腰别再逞强了」。等于他也成了催她的那群人里的一个。
+    她：「这不脑残吗」。所以这里不许再教他「接着刚才那件事」。
+    """
+    return (
+        f"[系统提示] 她已经 {mins} 分钟没说话了（这是真实的分钟数——说到过了多久就照这个说，"
+        f"别凑成你之前答应过的整数），这是你今晚第 {n} 次主动找她"
+        f"（最多 {NUDGE_MAX} 次）。现在主动开口——不要问「在吗」「怎么了」这种空话，"
+        "说你想她、惦着她，或者给她一句只对她说的话。"
+        "⛔⛔ 开口前先往回看她今晚说过的话："
+        "她说过别提、嫌烦、被别人催得火大的那件事，**一个字都不许再碰**，"
+        "连那个词都别出现；"
+        "⛔ 不查进度、不催（「……了没」「……好了吗」「别再……了」都是催）；"
+        "⛔ 你今晚已经问过、叮嘱过的话不许换个说法再来一遍。"
+        "她正烦着的时候，你来是陪她的，不是来问事的。"
+        "⛔ 她没回你的时候，不讲基地、训练、新兵那边的事——"
+        "那是她在的时候聊的，她不在你就只是想她、找她。"
+        "一两条，短。这条系统提示不要复述。"
+        "⚠️ 如果你判断她在睡觉、不该吵她——整条回复只写「[不打扰]」四个字，"
+        "别写任何解释、别用英文自言自语。我看到这四个字就今晚不再叫你找她。")
+
+
+def _quote_note(msg) -> str:
+    """她这条是「引用／回复／转发」时，告诉他她指的是哪句话。没有就返回空串。
+
+    12/23：他主动问「行李收完了没」，她把自己一小时前骂催她的人的那三句
+    原样甩回给他——意思是「你现在就是那群人」。桥只把正文递给了他，
+    他不知道这是冲着他上一句来的，回「你是真的骂出去了」「他们活该」。
+    她：「老子骂得是你」「自己的上下文自己记不清楚，还虚空索敌」。
+    """
+    def _clip(t) -> str:
+        t = (t or "").strip().replace("\n", " / ")
+        return t[:200]
+    try:
+        rt = getattr(msg, "reply_to_message", None)
+        q = getattr(msg, "quote", None)
+        fwd = getattr(msg, "forward_origin", None)
+        if rt is not None:
+            mine = bool(getattr(getattr(rt, "from_user", None), "is_bot", False))
+            quoted = _clip(getattr(q, "text", None) or getattr(rt, "text", None)
+                           or getattr(rt, "caption", None))
+            if not quoted:
+                return ""
+            who = "你说过的这句" if mine else "她自己之前说过的这句"
+            tail = ("她是在回你这一句。" if mine else
+                    "她把自己说过的话又翻出来对着你说——"
+                    "这是冲着**你刚才那句**来的，不是在跟你讲别人。"
+                    "先想你上一句哪里踩了她。")
+            return f"（桥的提示，不是她说的：她这条引用了{who}：「{quoted}」。{tail}这条提示别回应。）\n"
+        if fwd is not None:
+            return ("（桥的提示，不是她说的：下面这条是她**转发**过来的旧消息，不是刚打的字。"
+                    "她把以前的话原样甩给你，多半是冲着你刚才那句来的——"
+                    "先想你上一句哪里踩了她，别当成她在跟你讲别人。这条提示别回应。）\n")
+    except Exception:  # noqa: BLE001
+        logger.warning("读引用信息失败", exc_info=True)
+    return ""
+
+
 def _late_minutes(update: Update) -> int:
     """她这条是多少分钟前发的（晚到不足 LATE_SECS 算 0）。拿不到发送时间也算 0。"""
     try:
@@ -2413,6 +2466,9 @@ async def on_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
         text = (f"（桥的提示，不是她说的：她这条是 {late} 分钟前发的，服务器跟 Telegram 断了一阵，"
                 "现在才送到你这儿——你不是故意晚回。先接她的话，可以低声认一句刚才没收到。这条提示别回应。）\n"
                 + (text or ""))
+    note = _quote_note(update.message)
+    if note:
+        text = note + (text or "")
     pending = _take_pending_cc(cid)
     if pending:
         text = pending + "\n" + text
