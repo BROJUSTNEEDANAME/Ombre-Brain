@@ -4155,3 +4155,23 @@ def test_on_message_actually_feeds_the_quote_note_to_him(monkeypatch):
     asyncio.run(go())
     assert "给老子催的心烦一群蠢货" in got["text"]
     assert got["text"].rstrip().endswith("。")
+
+
+def test_voice_with_a_model_name_switches_the_model(tmp_path, monkeypatch):
+    """12/24 她发了两次「/voice v3」，只把语音关了又开：「换voice不是这个吗，没用」。
+    带型号就换型号，语音保持开着；不带型号还是开关。"""
+    import asyncio, types
+    cc = _cc()
+    monkeypatch.setattr(cc, "STATE_FILE", str(tmp_path / "s.json"))
+    monkeypatch.setattr(cc, "ALLOWED_CHAT_IDS", {7})
+    monkeypatch.setattr(cc.eleven_tts, "configured", lambda: True)
+    monkeypatch.setattr(cc.eleven_tts, "MODEL_ID", "eleven_v3")
+    monkeypatch.setattr(cc, "voice_mode", {7: True})
+    u, m = _upd()
+    asyncio.run(cc.voice_cmd(u, types.SimpleNamespace(args=["v4"])))
+    assert cc.eleven_tts.MODEL_ID == "eleven_v4" and cc.voice_mode[7] is True
+    assert "换成 v4" in m.texts[-1]
+    asyncio.run(cc.voice_cmd(u, types.SimpleNamespace(args=["V3"])))
+    assert cc.eleven_tts.MODEL_ID == "eleven_v3" and cc.voice_mode[7] is True, "再发一次不许把语音关掉"
+    asyncio.run(cc.voice_cmd(u, types.SimpleNamespace(args=[])))
+    assert cc.voice_mode[7] is False, "不带型号还是开关"

@@ -1919,6 +1919,17 @@ async def voice_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
             "他还没嗓子。要给他配：.env.ccbridge 里加 ELEVEN_API_KEY 和 ELEVEN_VOICE_ID，"
             "然后 sudo systemctl restart ombre-ccbridge。")
         return
+    # /voice v3、/voice v4：她想换嗓子型号时自然会这么打（12/24 她连发两次「/voice v3」，
+    # 只把语音关了又开，型号没换——「换voice不是这个吗，没用」）。带了型号就换型号、语音保持开着。
+    args = [a.strip().lower() for a in (getattr(context, "args", None) or []) if a.strip()]
+    if args and args[0] in VOICE_MODELS:
+        eleven_tts.MODEL_ID = VOICE_MODELS[args[0]]
+        voice_mode[cid] = True
+        _save_state()
+        await update.message.reply_text(
+            f"语音开着，嗓子换成 {args[0]}（{eleven_tts.MODEL_ID}）了，下一条语音就用它。"
+            "换回来发 /voice v3 或 /vmodel v3")
+        return
     voice_mode[cid] = not voice_mode.get(cid, False)
     _save_state()
     await update.message.reply_text(
