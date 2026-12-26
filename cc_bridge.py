@@ -2442,6 +2442,53 @@ def _late_minutes(update: Update) -> int:
     return int(lag // 60) if lag >= LATE_SECS else 0
 
 
+# 她连发几张图（相册）时，每张是一条单独的消息，前后差不到一秒。
+# 图片那一轮先等这么久再叫他——后面的图、跟在图后面的那句话都来得及并进来。
+PHOTO_WAIT_SECS = float(os.environ.get("CC_PHOTO_WAIT_SECS", "2.5"))
+
+
+def _start_turn(update: Update, context: ContextTypes.DEFAULT_TYPE, cid: int,
+                text: str, *, plain: bool, wait: float = 0.0) -> None:
+    """起一轮：他还没开口的上一轮作废、把她那条并进来一起答。文字和图片都走这里。
+
+    12/26 她：「给他发很多张图片为什么他只会一张一张的回复」「发了图片+文字
+    就会先回复图片，然后再回复文字……我明明不想要这个」。
+    病根：合并只写在 on_message 里。on_photo 是直接 await 一整轮——既不登记
+    「这一轮还没开口」，也不去并前面那条，于是图片永远各答各的。
+    """
+    pending = _take_pending_cc(cid)
+    if pending:
+        text = pending + "\n" + text
+        logger.info("她又发了一条，合并重来 chat=%s", cid)
+    # 并进来的那一轮里只要有图，就不是「纯文字」——否则桥会告诉他
+    # 「这一轮没有任何附件」，而她明明发了图，那是对她撒谎。
+    if "[闪闪发来一张图片" in text:
+        plain = False
+    st: dict = {"sent": False, "text": text}
+
+    async def _go() -> None:
+        if wait > 0:
+            await asyncio.sleep(wait)      # 等的时候被下一条取消＝零成本
+        await _respond(update, context, cid, text, is_plain_text=plain)
+
+    # ⚠️ 这里**绝不能 await 这个任务**。python-telegram-bot 默认一条处理完才处理
+    # 下一条：handler 要是等满这一轮（这边一轮 60 秒），她的下一条消息根本进不来，
+    # 合并逻辑永远触发不到。我第一版就是 await 的，她说「还是这样」。
+    task = asyncio.create_task(_go())
+    st["task"] = task
+    _inflight_cc[cid] = st
+
+    def _done(t: asyncio.Task) -> None:
+        # 不 await 就没人接异常，出了错会被悄悄吞掉——至少要落进日志
+        if t.cancelled():
+            return
+        exc = t.exception()
+        if exc:
+            logger.exception("这一轮炸了 chat=%s", cid, exc_info=exc)
+
+    task.add_done_callback(_done)
+
+
 async def on_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     cid = update.effective_chat.id
     if not ALLOWED_CHAT_IDS:
@@ -2480,28 +2527,7 @@ async def on_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
     note = _quote_note(update.message)
     if note:
         text = note + (text or "")
-    pending = _take_pending_cc(cid)
-    if pending:
-        text = pending + "\n" + text
-        logger.info("她又发了一条，合并重来 chat=%s", cid)
-    # ⚠️ 这里**绝不能 await 这个任务**。python-telegram-bot 默认一条处理完才处理
-    # 下一条：handler 要是等满这一轮（这边一轮 60 秒），她的下一条消息根本进不来，
-    # 合并逻辑永远触发不到。我第一版就是 await 的，她说「还是这样」。
-    # API bot 一直是「建任务就返回」，照抄它。
-    st: dict = {"sent": False, "text": text}
-    task = asyncio.create_task(_respond(update, context, cid, text, is_plain_text=True))
-    st["task"] = task
-    _inflight_cc[cid] = st
-
-    def _done(t: asyncio.Task) -> None:
-        # 不 await 就没人接异常，出了错会被悄悄吞掉——至少要落进日志
-        if t.cancelled():
-            return
-        exc = t.exception()
-        if exc:
-            logger.exception("这一轮炸了 chat=%s", cid, exc_info=exc)
-
-    task.add_done_callback(_done)
+    _start_turn(update, context, cid, text, plain=True)
 
 
 async def on_photo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -2534,7 +2560,11 @@ async def on_photo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     )
     if caption:
         msg += f"\n她的配文：{caption}"
-    await _respond(update, context, cid, msg)
+    last_user_ts[cid] = time.time()
+    nudge_count[cid] = 0
+    if _inflight_cc.get(cid) and not _inflight_cc[cid].get("sent"):
+        msg += "\n（桥的提示：以上是她连着发来的，几张图和话是一起的——全部看完，合成一次回应，别一张一张分开答。）"
+    _start_turn(update, context, cid, msg, plain=False, wait=PHOTO_WAIT_SECS)
 
 
 class _HealthHandler(BaseHTTPRequestHandler):

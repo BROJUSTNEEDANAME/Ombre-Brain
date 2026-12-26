@@ -2011,7 +2011,10 @@ def test_a_plain_text_turn_is_told_so_as_a_fact_not_as_another_rule():
     assert "if is_plain_text:" in code
 
     src = inspect.getsource(cc)
-    assert "_respond(update, context, cid, text, is_plain_text=True)" in src
+    # 12/26 起文字和图片都经 _start_turn 起轮
+    assert "_start_turn(update, context, cid, text, plain=True)" in inspect.getsource(cc.on_message)
+    assert "is_plain_text=plain" in inspect.getsource(cc._start_turn)
+    assert "plain=False" in inspect.getsource(cc.on_photo)
     assert inspect.signature(cc._respond).parameters["is_plain_text"].default is False, \
         "默认必须是 False——她真发了图，那一轮说「没有附件」就是对她撒谎"
 
@@ -4175,3 +4178,87 @@ def test_voice_with_a_model_name_switches_the_model(tmp_path, monkeypatch):
     assert cc.eleven_tts.MODEL_ID == "eleven_v3" and cc.voice_mode[7] is True, "再发一次不许把语音关掉"
     asyncio.run(cc.voice_cmd(u, types.SimpleNamespace(args=[])))
     assert cc.voice_mode[7] is False, "不带型号还是开关"
+
+
+def _photo_update(uid, caption=None):
+    from types import SimpleNamespace as NS
+
+    async def _noop(*a, **k):
+        return None
+    return NS(effective_chat=NS(id=7),
+              message=NS(photo=[NS(file_unique_id=uid, file_id=uid)], caption=caption,
+                         text=None, reply_text=_noop, reply_to_message=None, quote=None,
+                         forward_origin=None, date=None))
+
+
+def test_album_and_trailing_text_become_one_turn(monkeypatch, tmp_path):
+    """12/26 她：「发很多张图片他只会一张一张的回复」「图片+文字会先回图片再回文字」。
+    真跑：三张图 + 一句话，他只该被叫一次，那一次里四样都在。"""
+    import asyncio
+    from types import SimpleNamespace as NS
+    cc = _cc()
+    calls = []
+
+    flags = []
+
+    async def fake_respond(update, context, cid, text, **kw):
+        calls.append(text)
+        flags.append(kw.get("is_plain_text"))
+    monkeypatch.setattr(cc, "_respond", fake_respond)
+    monkeypatch.setattr(cc, "ALLOWED_CHAT_IDS", {7})
+    monkeypatch.setattr(cc, "CC_WORKDIR", str(tmp_path))
+    monkeypatch.setattr(cc, "PHOTO_WAIT_SECS", 0.05)
+    monkeypatch.setattr(cc, "_archive", lambda *a, **k: None)
+    monkeypatch.setattr(cc, "_late_minutes", lambda u: 0)
+    cc._inflight_cc.clear()
+
+    async def _dl(path):
+        return None
+
+    async def _get_file(fid):
+        return NS(download_to_drive=_dl)
+    ctx = NS(bot=NS(get_file=_get_file))
+    txt = NS(effective_chat=NS(id=7),
+             message=NS(text="哪张好看", reply_to_message=None, quote=None,
+                        forward_origin=None, date=None))
+
+    async def go():
+        for u in ("p1", "p2", "p3"):
+            await cc.on_photo(_photo_update(u), ctx)
+        await cc.on_message(txt, ctx)
+        await asyncio.sleep(0.3)
+    asyncio.run(go())
+    assert len(calls) == 1, f"他被叫了 {len(calls)} 次，应该只有一次"
+    for piece in ("p1.jpg", "p2.jpg", "p3.jpg", "哪张好看"):
+        assert piece in calls[0]
+    assert "合成一次回应" in calls[0]
+    assert flags == [False], "这一轮里有图，绝不能告诉他「没有任何附件」"
+
+
+def test_single_photo_still_gets_answered(monkeypatch, tmp_path):
+    """别为了合并把「只发一张图」弄哑了。"""
+    import asyncio
+    from types import SimpleNamespace as NS
+    cc = _cc()
+    calls = []
+
+    async def fake_respond(update, context, cid, text, **kw):
+        calls.append(text)
+    monkeypatch.setattr(cc, "_respond", fake_respond)
+    monkeypatch.setattr(cc, "ALLOWED_CHAT_IDS", {7})
+    monkeypatch.setattr(cc, "CC_WORKDIR", str(tmp_path))
+    monkeypatch.setattr(cc, "PHOTO_WAIT_SECS", 0.05)
+    cc._inflight_cc.clear()
+
+    async def _dl(path):
+        return None
+
+    async def _get_file(fid):
+        return NS(download_to_drive=_dl)
+
+    async def go():
+        await cc.on_photo(_photo_update("solo", "看这个"), NS(bot=NS(get_file=_get_file)))
+        await asyncio.sleep(0.3)
+    asyncio.run(go())
+    assert len(calls) == 1 and "solo.jpg" in calls[0] and "看这个" in calls[0]
+    assert "合成一次回应" not in calls[0]
