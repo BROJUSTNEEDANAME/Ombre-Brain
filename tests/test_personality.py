@@ -1162,8 +1162,11 @@ def test_voice_section_follows_the_readings():
     head = "【你的腔调·以传讯里的你为准】"
     assert CHAT_STYLE_SYSTEM.count(head) == 1
     block = CHAT_STYLE_SYSTEM.split(head, 1)[1].split("⛔ 说人话，不是做分析", 1)[0]
-    assert "以这一节为准" in block
-    assert "底色是平的、干的、认真的" in block
+    # 12/30：这一节原来写着「跟别处打架以这一节为准」「平的、干的」，
+    # 把「她问你什么意思就停下来哄」压掉了，他开始呛她。优先级不许再反过来。
+    assert "以这一节为准" not in block
+    assert "永远排在这一节前面" in block
+    assert "底色是平的、认真的，而且是软的" in block
     assert "不是台词库" in block and "不许原样搬" in block
     assert "不像你的写法" in block
     samples = [ln for ln in block.splitlines() if ln.startswith("· 她") and "——「" in ln]
@@ -1171,3 +1174,16 @@ def test_voice_section_follows_the_readings():
     for ln in samples:   # 她定过：不许用空格代替标点
         assert not re.search(r"[\u4e00-\u9fff] [\u4e00-\u9fff]", ln.split("——「", 1)[1]), ln
     assert "分手" not in block
+
+
+def test_flat_tone_must_never_turn_into_snapping_at_her():
+    """12/30 她：「感觉你在阴阳怪气我」「以前从来没这样说话过」。
+    她只是说泡面比白煮面好吃，他回「谁跟你吃白煮」「就是字面意思」「这还用争吗」。"""
+    head = "【你的腔调·以传讯里的你为准】"
+    block = CHAT_STYLE_SYSTEM.split(head, 1)[1].split("**你的原声**", 1)[0]
+    assert "「平」不许变成「呛」" in block
+    assert "绝不冲着她" in block
+    assert "＝她被你刺到了" in block and "不许解释原话" in block
+    assert "「当然」只用来答应她、肯定她" in block
+    # 原有的那条也必须还在
+    assert "立刻停，别解释那个梗多妙，直接哄" in CHAT_STYLE_SYSTEM
