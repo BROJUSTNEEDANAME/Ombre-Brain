@@ -2137,6 +2137,8 @@ async def _respond(update: Update, context: ContextTypes.DEFAULT_TYPE,
         reply, sid = await run_cc(_with_beat_hint(cid, _with_voice_hint(cid, nudge)),
                                   sessions.get(cid))
         reply = _take_beat(cid, reply)
+        # 重试回来的也要过同一道闸，不然旁白从这儿又漏出去
+        reply = strip_save_receipts(strip_meta_leaks(reply))
     if is_silent_reply(reply):
         STATS["gave_up"] += 1
         logger.warning("重试都用完了还是空 chat=%s；原始输出＝%r", cid, reply[:200])

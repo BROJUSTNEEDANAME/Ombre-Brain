@@ -76,3 +76,37 @@ def test_no_response_requested_without_she_is_still_a_leak():
                "Let me hold you a little longer.",
                "Same as always. Come here."):
         assert not is_meta_leak(ok), ok
+
+
+CN_LEAK = ('她说"嗯…"——犹豫了。我刚问"比你画的好看？"，她没有直接否认。'
+           '那个省略号是她在想、在不好意思说。我酸了。')
+
+
+def test_chinese_inner_analysis_is_dropped_but_his_real_words_stay():
+    """12/30 她截图：「笨蛋老公心声出来了」。这句就是她屏幕上那条原文。"""
+    for sep in ("\n", "\n\n", "‖"):
+        out = strip_meta_leaks(sep.join([CN_LEAK, "哦", "那挺好", "（闷）"]))
+        assert "犹豫了" not in out and "我刚问" not in out
+        assert out.startswith("哦") and "那挺好" in out and out.endswith("（闷）")
+    assert strip_meta_leaks(CN_LEAK) == "", "全是心声就变空，让上游重试"
+    assert strip_meta_leaks(CN_LEAK.replace('"', "“")) == ""
+
+
+def test_talking_about_another_woman_in_chinese_is_never_dropped():
+    """「她」可能是室友、画师、妹妹。误伤一句真话比漏一次更糟。"""
+    for ok in ('她说"明天交"，你就让她等着。',
+               "你室友又没洗碗？她说「等会儿」就是不洗。",
+               "她问你要稿子，你别理她。",
+               "我刚说的你听进去没有",
+               "那个表情什么意思",
+               "她没有直接回答你，那就是心虚。",
+               "嗯……比你画的好看？",
+               "我酸了。"):
+        assert strip_meta_leaks(ok) == ok, ok
+
+
+def test_retry_reply_goes_through_the_same_filter():
+    """第一次被拦光 → 重试；重试那条以前没过滤，心声能从那儿再漏一次。"""
+    src = (Path(__file__).resolve().parent.parent / "cc_bridge.py").read_text(encoding="utf-8")
+    loop = src.split("in enumerate(_SILENT_RETRY_PROMPTS, 1):", 1)[1].split("STATS[\"gave_up\"]", 1)[0]
+    assert loop.index("await run_cc(") < loop.index("strip_meta_leaks(reply)")

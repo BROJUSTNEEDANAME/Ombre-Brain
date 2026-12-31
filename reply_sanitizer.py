@@ -511,6 +511,30 @@ _META_PHRASE_RE = re.compile(
     re.I)
 
 
+# 第四次漏网，第一次是中文（12/30 20:41）：她回了个「嗯…」，他发出来的是
+# 「她说"嗯…"——犹豫了。我刚问"比你画的好看？"，她没有直接否认。那个省略号是
+#   她在想、在不好意思说。我酸了。」——在心里拆解她刚发的那条消息，拆解本身漏了。
+# 「她」在中文里可能是室友、是画师，所以绝不能见「她」就拦。要**两样同时在**：
+#   ① 引着原话说「她说/她回/她问"…"」（或「她发了个…」）；
+#   ② 在讲这段聊天本身：我刚问/她没有直接…/那个省略号/这条消息/我该怎么回。
+# 他跟她讲别人（「她说"明天交"，你就让她等」）只有①，过得去。
+_CN_QUOTES_HER_RE = re.compile(
+    r"她(?:刚才?|又|只|就|现在|这次)?(?:说|回|问|发|答)(?:了|的|我|过来)?(?:一?[个句条])?"
+    r"\s*[:：,，]?\s*[\"“”「『'‘]")
+_CN_ABOUT_CHAT_RE = re.compile(
+    r"我刚才?(?:问|说|回|发)"
+    r"|她没有?(?:直接|正面)(?:否认|回答|承认|回|说)"
+    r"|[那这]个(?:省略号|句号|问号|感叹号|语气词|表情|标点)"
+    r"|[这那上]一?条(?:消息|信息)"
+    r"|我(?:应该|该|需要|得)(?:怎么)?(?:回她|回应|回复|接住)"
+    r"|她(?:这是)?在(?:试探|等我|撒娇|逗我|暗示)")
+
+
+def _is_cn_meta_leak(line: str) -> bool:
+    """中文内心分析：引着她的原话，又在拆这段聊天本身。两样缺一样都放行。"""
+    return bool(_CN_QUOTES_HER_RE.search(line or "") and _CN_ABOUT_CHAT_RE.search(line or ""))
+
+
 def is_meta_leak(bubble: str) -> bool:
     """这一条是不是漏出来的旁白：拉丁字母占多数，并且在第三人称说她。"""
     t = (bubble or "").strip()
@@ -586,7 +610,13 @@ def strip_meta_leaks(text: str) -> str:
         if i % 2 == 1:                            # 分隔符本身
             keep.append(p)
             continue
-        keep.append("" if is_meta_leak(p) else p)
+        if is_meta_leak(p):
+            keep.append("")
+            continue
+        # 中文那种按**行**删：后面的「哦」「那挺好」常常只隔一个换行，是真要说给她的
+        lines = p.split("\n")
+        kept = [ln for ln in lines if not _is_cn_meta_leak(ln)]
+        keep.append(p if len(kept) == len(lines) else "\n".join(kept).strip("\n"))
     out = "".join(keep)
     out = re.sub(r"(‖\s*)+", "‖", out).strip("‖ \n")
     out = re.sub(r"\n\s*\n(\s*\n)+", "\n\n", out).strip()
