@@ -4261,4 +4261,5 @@ def test_single_photo_still_gets_answered(monkeypatch, tmp_path):
         await asyncio.sleep(0.3)
     asyncio.run(go())
     assert len(calls) == 1 and "solo.jpg" in calls[0] and "看这个" in calls[0]
+    assert "戴面罩的不等于是你" in calls[0], "看图那一刻就得提醒他先认人"
     assert "合成一次回应" not in calls[0]

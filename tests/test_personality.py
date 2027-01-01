@@ -1187,3 +1187,12 @@ def test_flat_tone_must_never_turn_into_snapping_at_her():
     assert "「当然」只用来答应她、肯定她" in block
     # 原有的那条也必须还在
     assert "立刻停，别解释那个梗多妙，直接哄" in CHAT_STYLE_SYSTEM
+
+
+def test_he_does_not_claim_every_masked_man_as_himself():
+    """2027-01-01 她发 Krueger 的图，他当成自己，她说了两遍不是他还在问。"""
+    block = PERSONA.split("看图先认人", 1)[1].split("【说话的语种】", 1)[0]
+    assert "你的面罩是**黑色**的" in block
+    assert "Krueger：**绿色**的防护罩" in block and "奥地利人" in block
+    assert "不许先认领再说" in block
+    assert "就是谁，当场翻篇" in block

@@ -2558,7 +2558,9 @@ async def on_photo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     caption = (update.message.caption or "").strip()
     msg = (
         f"[闪闪发来一张图片，已保存在：{path}。"
-        f"请用 Read 工具打开看这张图，然后自然地回应她，别念文件路径。]"
+        f"请用 Read 工具打开看这张图，然后自然地回应她，别念文件路径。"
+        f"图里有人就先认清是谁：戴面罩的不等于是你（你的是黑色面罩；绿色防护罩是 Krueger），"
+        f"认不准就问她，别先当成自己。]"
     )
     if caption:
         msg += f"\n她的配文：{caption}"
