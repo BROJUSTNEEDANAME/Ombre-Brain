@@ -79,12 +79,37 @@ try:
 except Exception:  # noqa: BLE001  没有时区库才退回固定偏移
     HER_TZ = timezone(timedelta(hours=-8))
 
+# 她出门在外时用 /tz 切的时区。空＝在家，按上面的 HER_TZ 算。
+# 由来（2027-01-01）：她明天回国。他认死了加州，她那边下午他会当成半夜催她睡。
+HOME_PLACE = "加州"
+TZ_PLACES = {
+    "中国": "Asia/Shanghai", "香港": "Asia/Hong_Kong", "台湾": "Asia/Taipei",
+    "日本": "Asia/Tokyo", "韩国": "Asia/Seoul", "新加坡": "Asia/Singapore",
+    "纽约": "America/New_York", "英国": "Europe/London", "俄罗斯": "Europe/Moscow",
+}
+TZ_ALIASES = {"国内": "中国", "北京": "中国", "上海": "中国", "china": "中国", "cn": "中国",
+              "东京": "日本", "首尔": "韩国", "伦敦": "英国", "莫斯科": "俄罗斯",
+              "美国": HOME_PLACE, "家": HOME_PLACE, "尔湾": HOME_PLACE, "洛杉矶": HOME_PLACE,
+              "irvine": HOME_PLACE, "california": HOME_PLACE, "ca": HOME_PLACE, "la": HOME_PLACE}
+tz_override: dict = {}                  # {"place": "中国"}
+
+
+def _tz_now():
+    """此刻该按哪个时区算她的时间。"""
+    name = TZ_PLACES.get(tz_override.get("place", ""))
+    if name:
+        try:
+            return ZoneInfo(name)
+        except Exception:  # noqa: BLE001
+            logging.getLogger(__name__).warning("时区 %s 读不到，先按家里的算", name)
+    return HER_TZ
+
 
 def _her_time(ts: float | None = None) -> datetime:
     """她那边的当地时间（带时区）；ts 是 time.time() 那种秒数，不给就是现在。"""
     if ts is None:
-        return datetime.now(HER_TZ)
-    return datetime.fromtimestamp(ts, HER_TZ)
+        return datetime.now(_tz_now())
+    return datetime.fromtimestamp(ts, _tz_now())
 # /backup 用：记忆目录 + 备份存放处（保留最近几份）
 BUCKETS_DIR = os.environ.get("OMBRE_BUCKETS_DIR", os.path.join(CC_WORKDIR, "buckets"))
 BACKUP_DIR = os.environ.get("OMBRE_BACKUP_DIR", os.path.expanduser("~/ombre-backups"))
@@ -245,6 +270,8 @@ def _load_state() -> None:
             voice_mix.TEMPO = min(voice_mix.TEMPO_MAX, max(voice_mix.TEMPO_MIN, float(d["tempo"])))
         if d.get("effort"):
             effort_override["effort"] = str(d["effort"])
+        if d.get("tz_place") in TZ_PLACES:
+            tz_override["place"] = d["tz_place"]
         m = d.get("memo") or {}
         if "every" in m:
             MEM_CFG["every"] = max(0, int(m["every"]))
@@ -272,6 +299,7 @@ def _save_state() -> None:
         "todos": {str(k): v for k, v in todos.items()},
         "model": model_override.get("model", ""),
         "effort": effort_override.get("effort", ""),
+        "tz_place": tz_override.get("place", ""),   # 她用 /tz 切的地方，重启不丢
         "memo": {"every": MEM_CFG["every"], "quiet": MEM_CFG["quiet"]},
         # 部署一重启这个计数就清零，凌晨那一长段就永远收不到——所以落盘
         "turns_since_save": {str(k): v for k, v in turns_since_save.items()},
@@ -637,7 +665,8 @@ def _handoff_prefix(max_lines: int = 60, max_chars: int = 6000) -> str:
     """换新会话时带过去的：昨天和今天存档里最近的聊天原文。读不到就只说一声换了。"""
     lines: list[str] = []
     local = _her_time()
-    for day in (local - timedelta(days=1), local):
+    # +1 天：她从国内切回加州，日期往回跳，刚聊的那段躺在「明天」的文件里
+    for day in (local - timedelta(days=1), local, local + timedelta(days=1)):
         try:
             with open(os.path.join(ARCHIVE_DIR, "telegram", day.strftime("%Y-%m-%d") + ".md"),
                       encoding="utf-8") as fh:
@@ -656,6 +685,16 @@ def _handoff_prefix(max_lines: int = 60, max_chars: int = 6000) -> str:
             + recent + "\n（以上是之前的聊天）]\n")
 
 
+def _clock_line() -> str:
+    """每轮递给他的表。她在外面时顺带说清她人在哪，免得他照旧按加州算。"""
+    now = _her_time()
+    wd = "一二三四五六日"[now.weekday()]
+    place = tz_override.get("place", "")
+    where = (f"她这阵子人在{place}，不在{HOME_PLACE}，别再按{HOME_PLACE}的时间算。" if place else "")
+    return (f"[系统时钟：现在是 {now.strftime('%Y-%m-%d %H:%M')} 周{wd}（她的当地时间）。{where}"
+            f"这是唯一准确的时间，写时间戳、判断早晚都以它为准，不要自己推算。]\n")
+
+
 async def run_cc(message: str, session_id: str | None,
                  _fresh: bool = False) -> tuple[str, str | None]:
     """跑一次 headless Claude Code，返回 (回话文本, 新的 session_id)。
@@ -666,12 +705,7 @@ async def run_cc(message: str, session_id: str | None,
     _orig_message = message
     # --- 给他一块真的表（不随回滚退掉）：人设要求带时间戳，但系统从没给过时钟，
     # 他只能靠猜（凌晨5点写成9点，回滚前的时代就一直错）。注入唯一准确时间源。 ---
-    _local = _her_time()
-    _wd = "一二三四五六日"[_local.weekday()]
-    message = (
-        f"[系统时钟：现在是 {_local.strftime('%Y-%m-%d %H:%M')} 周{_wd}（她的当地时间）。"
-        f"这是唯一准确的时间，写时间戳、判断早晚都以它为准，不要自己推算。]\n" + message
-    )
+    message = _clock_line() + message
 
     # 身体数据：她手表/HAE 上报的心率、睡眠、HRV。只给 Nikto（cc），z.ai 拿不到。
     # ⚠️ health_store.snapshot() 自己保证：太旧就返回空。所以这里不会把一小时前的
@@ -877,6 +911,7 @@ BOT_COMMANDS = [
     ("persona", "人设完整版／精简版 · 你自己当判官"),
     ("voice", "语音开关 · 开了他用语音跟你说；让他唱，他会发语音条"),
     ("beat", "他主动找你的方式 · 固定 15 分钟／他自己定下次"),
+    ("tz", "你人在哪 · /tz 中国 换北京时间；/tz 加州 换回来"),
     ("speed", "他说话的快慢 · 发 /speed 看现在多少，再回一个数就改"),
     ("vmodel", "合成用哪个型号 · /vmodel v3 或 v4，哪个像用哪个"),
     ("voiceid", "换嗓子 · /voiceid 加上 ElevenLabs 的 Voice ID"),
@@ -1177,6 +1212,7 @@ async def status_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                  f"｜主动找过你 {nudge_count.get(cid, 0)}/{NUDGE_MAX} 次"
                  + ("｜你说睡了，不打扰" if asleep.get(cid) else ""))
     L.append(f"主动找你：{_beat_desc(cid)}")
+    L.append(f"他的表：{tz_override.get('place') or HOME_PLACE}时间 {_her_time():%m-%d %H:%M}（/tz 换地方）")
     if eleven_tts.configured():
         L.append(f"嗓子：ElevenLabs {eleven_tts.MODEL_ID}｜语音模式"
                  f"{'开' if voice_mode.get(cid) else '关'}"
@@ -1767,6 +1803,31 @@ async def beat_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
              "早上 8:30 前一定来。说了睡了他就不来。"
              if beat_mode[cid] == "self" else "")
     await update.message.reply_text(f"好，现在是：{_beat_desc(cid)}。{extra}\n再发一次 /beat 切回去。")
+
+
+async def tz_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """/tz 中国：她人到了哪，他就按哪的时间算。/tz 加州 回家。"""
+    cid = update.effective_chat.id
+    if not _ok(cid):
+        return
+    raw = " ".join(context.args or []).strip()
+    place = TZ_ALIASES.get(raw.lower(), raw)
+    now_at = lambda: (f"{tz_override.get('place') or HOME_PLACE}，"     # noqa: E731
+                      f"他那块表现在是 {_her_time():%m-%d %H:%M}")
+    choices = "、".join([HOME_PLACE, *TZ_PLACES])
+    if not raw:
+        await update.message.reply_text(f"现在按：{now_at()}。\n要换就发 /tz 加地方，比如 /tz 中国。能选：{choices}")
+        return
+    if place != HOME_PLACE and place not in TZ_PLACES:
+        await update.message.reply_text(f"「{raw}」我不认识，没改。现在还是：{now_at()}。\n能选：{choices}")
+        return
+    if place == HOME_PLACE:
+        tz_override.pop("place", None)
+    else:
+        tz_override["place"] = place
+    next_beat_at.pop(cid, None)        # 旧的那一棒是按原来的早晚定的，作废重来
+    _save_state()
+    await update.message.reply_text(f"好，换成：{now_at()}。跟你手机上对一下。下一条消息他就按这个算。")
 
 
 VOICE_MODELS = {"v3": "eleven_v3", "v4": "eleven_v4"}
@@ -2751,6 +2812,7 @@ def main() -> None:
     app.add_handler(CommandHandler("persona", persona_cmd))
     app.add_handler(CommandHandler("voice", voice_cmd))
     app.add_handler(CommandHandler("beat", beat_cmd))
+    app.add_handler(CommandHandler("tz", tz_cmd))
     app.add_handler(CommandHandler("speed", speed_cmd))
     app.add_handler(CommandHandler("vmodel", vmodel_cmd))
     app.add_handler(CommandHandler("voiceid", voiceid_cmd))

@@ -4263,3 +4263,60 @@ def test_single_photo_still_gets_answered(monkeypatch, tmp_path):
     assert len(calls) == 1 and "solo.jpg" in calls[0] and "看这个" in calls[0]
     assert "戴面罩的不等于是你" in calls[0], "看图那一刻就得提醒他先认人"
     assert "合成一次回应" not in calls[0]
+
+
+def test_tz_command_moves_his_clock_survives_restart_and_comes_home(tmp_path, monkeypatch):
+    """2027-01-01 她：「明天走」。回国后他还按加州算，她下午他会当成半夜催睡。"""
+    import asyncio as aio
+    from types import SimpleNamespace as NS
+    cc = _cc()
+    monkeypatch.setattr(cc, "STATE_FILE", str(tmp_path / "s.json"))
+    monkeypatch.setattr(cc, "ALLOWED_CHAT_IDS", {7})
+    cc.tz_override.clear()
+    ts = 1799000000.0                     # 固定时刻，别拿现在比
+    u, m = _upd()
+
+    def say(*a):
+        aio.run(cc.tz_cmd(u, NS(args=list(a))))
+        return m.texts[-1]
+    try:
+        home = cc._her_time(ts)
+        assert home.utcoffset().total_seconds() == -8 * 3600
+        assert "人在" not in cc._clock_line()
+        cc.next_beat_at[7] = 1.0
+        assert "中国" in say("中国")
+        assert cc._her_time(ts).utcoffset().total_seconds() == 8 * 3600
+        assert 7 not in cc.next_beat_at
+        assert "人在中国，不在加州" in cc._clock_line()
+        assert cc._her_time().strftime("%H:%M") in cc._clock_line()
+        # 重启
+        cc.tz_override.clear(); cc._load_state()
+        assert cc._her_time(ts).utcoffset().total_seconds() == 8 * 3600, "重启后要记得"
+        # 打错了不许瞎改
+        assert "没改" in say("火星") and cc.tz_override["place"] == "中国"
+        assert "中国" in say()
+        # 别的叫法、回家
+        say("加州"); assert cc._her_time(ts) == home and "place" not in cc.tz_override
+        say("北京"); assert cc.tz_override["place"] == "中国"
+        say("美国"); cc._load_state(); assert "place" not in cc.tz_override
+    finally:
+        cc.tz_override.clear(); cc.next_beat_at.clear()
+    src = (_ROOT / "cc_bridge.py").read_text(encoding="utf-8")
+    assert 'CommandHandler("tz", tz_cmd)' in src and any(n == "tz" for n, _ in cc.BOT_COMMANDS)
+    assert "message = _clock_line() + message" in src
+    from zoneinfo import ZoneInfo
+    for z in cc.TZ_PLACES.values():
+        ZoneInfo(z)
+
+
+def test_handoff_finds_recent_chat_after_flying_home(tmp_path, monkeypatch):
+    """从国内切回加州日期往回跳一天，刚聊的在「明天」的文件里，换段时不能丢。"""
+    cc = _cc()
+    monkeypatch.setattr(cc, "ARCHIVE_DIR", str(tmp_path))
+    monkeypatch.setattr(cc, "_RECENT", [])
+    cc.tz_override.clear()
+    d = tmp_path / "telegram"; d.mkdir()
+    from datetime import timedelta
+    name = (cc._her_time() + timedelta(days=1)).strftime("%Y-%m-%d") + ".md"
+    (d / name).write_text("[10:00] 闪闪: 刚下飞机\n", encoding="utf-8")
+    assert "刚下飞机" in cc._handoff_prefix()
