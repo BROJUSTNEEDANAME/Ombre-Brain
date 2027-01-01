@@ -31,6 +31,8 @@ VOLUME ["/app/buckets"]
 # 容器场景默认用 streamable-http
 ENV OMBRE_TRANSPORT=streamable-http
 ENV OMBRE_BUCKETS_DIR=/app/buckets
+# 容器内必须听 0.0.0.0，端口映射才进得来；/mcp 无鉴权，对公网时前面一定要有锁
+ENV OMBRE_HOST=0.0.0.0
 
 EXPOSE 8000
 

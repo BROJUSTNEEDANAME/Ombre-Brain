@@ -107,8 +107,15 @@ _anno_client = AnnoClient()
 _ANNO_SYNC_LOCK = asyncio.Lock()
 
 # --- Create MCP server instance / 创建 MCP 服务器实例 ---
-# host="0.0.0.0" so Docker container's SSE is externally reachable
-# stdio mode ignores host (no network)
+# ⚠️ 默认只听本机。/mcp 自己**没有任何鉴权**（能读写、删除全部记忆），锁在前面的
+# Caddy 密钥路径上；大脑要是直接听 0.0.0.0:8000，谁拿到 IP 就能绕过那把锁。
+# 真事：搬家时加过 OMBRE_HOST，代码回滚把它弄丢了，.env 里设了也没人读。
+# 容器里必须对外（Dockerfile / render.yaml 已显式设 OMBRE_HOST=0.0.0.0）。
+BIND_HOST = os.environ.get("OMBRE_HOST", "").strip() or "127.0.0.1"
+
+# FastMCP 的 host 故意保持 0.0.0.0：它不决定真正的监听地址（那是文件末尾的
+# uvicorn.run），但填 127.0.0.1 会让 SDK 打开 Host 头校验，经 Caddy/Funnel
+# 进来的 Claude App 会被 421 拒掉。
 mcp = FastMCP(
     "Ombre Brain",
     host="0.0.0.0",
@@ -5504,6 +5511,7 @@ if __name__ == "__main__":
 
             threading.Thread(target=_start_backfill, daemon=True).start()
 
-        uvicorn.run(_app, host="0.0.0.0", port=8000)
+        logger.info("监听 %s:8000", BIND_HOST)
+        uvicorn.run(_app, host=BIND_HOST, port=8000)
     else:
         mcp.run(transport=transport)

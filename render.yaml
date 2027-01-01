@@ -9,6 +9,8 @@ services:
     envVars:
       - key: OMBRE_TRANSPORT
         value: streamable-http
+      - key: OMBRE_HOST
+        value: 0.0.0.0
       - key: OMBRE_API_KEY
         sync: false          # Set in Render dashboard > Environment (any OpenAI-compatible key)
       - key: OMBRE_BASE_URL
